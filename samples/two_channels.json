@@ -1,0 +1,17 @@
+{
+  "draft": "stereo",
+  "layout": {
+    "host": "S",
+    "desks": ["A", "B"],
+    "routes": [
+      {"desk": "A", "channel": "A1", "upstream": "S"},
+      {"desk": "B", "channel": "B1", "upstream": "A1"},
+      {"desk": "A", "channel": "A2", "upstream": "B2"},
+      {"desk": "B", "channel": "B2", "upstream": "S"}
+    ]
+  },
+  "presets": [
+    {"desk": "A", "channels": ["A2", "A1"], "limit_db": 70},
+    {"desk": "B", "channels": ["B1", "B2"], "limit_db": 68}
+  ]
+}

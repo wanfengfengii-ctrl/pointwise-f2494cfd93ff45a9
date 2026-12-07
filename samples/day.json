@@ -1,0 +1,19 @@
+{
+  "draft": "matinee",
+  "layout": {
+    "host": "S",
+    "desks": ["A", "B"],
+    "routes": [
+      {"desk": "A", "channel": "A1", "upstream": "S"},
+      {"desk": "B", "channel": "B1", "upstream": "A1"}
+    ]
+  },
+  "presets": [
+    {"desk": "A", "channels": ["A1"], "limit_db": 70},
+    {"desk": "B", "channels": ["B1"], "limit_db": 70}
+  ],
+  "readings": [
+    {"operation": "at-limit", "channel": "A1", "db": 70},
+    {"operation": "above-limit", "channel": "A1", "db": 71}
+  ]
+}
