@@ -153,15 +153,27 @@ class Rig:
         receipts = {desk: self.install(desk, orders[desk], revision) for desk in orders}
         return revision, orders, receipts
 
-    def open(self, session, receipts):
-        basis = self.ok('console', '/open', session=session, receipts=list(receipts.values()))
+    def open(self, session, receipts, protected_desk=None):
+        payload = {'session': session, 'receipts': list(receipts.values())}
+        if protected_desk is not None:
+            payload['protected_desk'] = protected_desk
+        basis = self.ok('console', '/open', **payload)
         for desk, opening in basis['passes'].items():
             self.ok(desk, '/apply-opening', basis=opening)
         return basis
 
-    def opened(self, session='show', revision=None):
+    def opened(self, session='show', revision=None, protected_desk=None):
         revision, orders, receipts = self.prepare(session, revision)
-        return revision, orders, receipts, self.open(session, receipts)
+        return revision, orders, receipts, self.open(session, receipts, protected_desk)
+
+    def protected_listen(self, desk, segment, operation, reading, session='show', channel=None):
+        return self.ok(
+            desk, '/listen', session=session, operation=operation,
+            channel=channel or desk + '1', db=reading, segment=segment,
+        )
+
+    def resume_monitoring(self, desk, session, recovery_id):
+        return self.ok(desk, '/resume-monitoring', session=session, recovery_id=recovery_id)
 
     def listen(self, desk, operation, reading, session='show', channel=None):
         return self.ok(desk, '/listen', session=session, operation=operation, channel=channel or desk + '1', db=reading)

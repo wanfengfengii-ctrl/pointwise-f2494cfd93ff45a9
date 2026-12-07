@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields as dataclass_fields
 
 from store import canonical, sign
 
@@ -18,6 +18,11 @@ class ListeningReceipt:
     order_id: str
     install_id: str
     opening_id: str
+    segment_id: str | None = None
+
+
+LISTENING_FIELDS = tuple(field.name for field in dataclass_fields(ListeningReceipt))
+V1_LISTENING_FIELDS = tuple(name for name in LISTENING_FIELDS if name != 'segment_id')
 
 
 def initialize_listening_receipts(db):
@@ -25,6 +30,11 @@ def initialize_listening_receipts(db):
         session TEXT NOT NULL REFERENCES patches(session), operation TEXT NOT NULL,
         sequence INTEGER NOT NULL CHECK(sequence > 0), body TEXT NOT NULL,
         PRIMARY KEY(session, operation), UNIQUE(session, sequence)
+    )''')
+    db.execute('''CREATE TABLE IF NOT EXISTS listening_segments (
+        session TEXT NOT NULL, operation TEXT NOT NULL, segment_id TEXT NOT NULL,
+        PRIMARY KEY(session, operation),
+        FOREIGN KEY(session, operation) REFERENCES listening(session, operation)
     )''')
 
 
@@ -38,14 +48,25 @@ def last_sequence(db, session):
     return row['last']
 
 
-def append_listening_receipt(db, receipt, key):
+def listening_envelope(receipt, key):
     data = asdict(receipt)
     data['path'] = list(receipt.path)
-    envelope = sign('listening', data, key)
+    if receipt.segment_id is None:
+        data.pop('segment_id')
+    return sign('listening', data, key)
+
+
+def append_listening_receipt(db, receipt, key):
+    envelope = listening_envelope(receipt, key)
     db.execute(
         'INSERT INTO listening VALUES (?, ?, ?, ?)',
         (receipt.session, receipt.operation, receipt.sequence, canonical(envelope)),
     )
+    if receipt.segment_id is not None:
+        db.execute(
+            'INSERT INTO listening_segments VALUES (?, ?, ?)',
+            (receipt.session, receipt.operation, receipt.segment_id),
+        )
     return envelope
 
 

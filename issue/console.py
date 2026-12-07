@@ -7,6 +7,7 @@ from pathlib import Path
 from archive.coverage import check_coverage
 from archive.intake import initialize_intake, receive_materials
 from archive.provenance import load_archive_context
+from archive.recovery import initialize_console_recoveries
 from archive.retrieve import retrieve_volume
 from archive.seal import initialize_volumes, seal_session
 from http_api import JsonHandler, JsonServer, RawJSON
@@ -86,22 +87,33 @@ class ConsoleHandler(JsonHandler):
         return {'receipts': current_install_receipts(db, state, round_number)}
 
     def open_session(self, db, payload):
-        fields(payload, ('session', 'receipts'))
-        return asdict(open_session(db, self.keys, payload['session'], payload['receipts']))
+        fields(payload, ('session', 'receipts'), ('protected_desk',))
+        return asdict(open_session(
+            db, self.keys, payload['session'], payload['receipts'], payload.get('protected_desk'),
+        ))
 
     def opening(self, db, payload):
         fields(payload, ('session',))
         return asdict(load_opening(db, identifier(payload['session'], 'session')))
 
     def intake(self, db, payload):
-        fields(payload, ('session',), ('finishes', 'records'))
-        context = load_archive_context(db, payload['session'])
-        received = receive_materials(db, context, self.keys, payload.get('finishes', []), payload.get('records', []))
-        return asdict(check_coverage(context, received))
+        fields(payload, ('session',), ('finishes', 'records', 'recovery'))
+        context = load_archive_context(db, payload['session'], self.keys)
+        received = receive_materials(
+            db, context, self.keys, payload.get('finishes', []), payload.get('records', []),
+            payload.get('recovery'),
+        )
+        coverage = asdict(check_coverage(context, received))
+        if context.opening.protected_desk is None:
+            coverage.pop('missing_recovery', None)
+        return coverage
 
     def seal(self, db, payload):
-        fields(payload, ('session',), ('finishes', 'records'))
-        return seal_session(db, self.keys, payload['session'], payload.get('finishes', []), payload.get('records', []))
+        fields(payload, ('session',), ('finishes', 'records', 'recovery'))
+        return seal_session(
+            db, self.keys, payload['session'], payload.get('finishes', []),
+            payload.get('records', []), payload.get('recovery'),
+        )
 
     def volume(self, db, payload):
         fields(payload, ('volume_id',))
@@ -118,7 +130,8 @@ def serve_console(db_path, key_values, port=0):
         bind_identity(db, {'service': 'console', 'keys': {desk: hashlib.sha256(key).hexdigest() for desk, key in keys.items()}})
         for initialize in (
             initialize_drafts, initialize_revisions, initialize_sessions, initialize_orders,
-            initialize_returned_receipts, initialize_openings, initialize_intake, initialize_volumes,
+            initialize_returned_receipts, initialize_openings, initialize_intake,
+            initialize_console_recoveries, initialize_volumes,
         ):
             initialize(db)
     return JsonServer(port, ConsoleHandler, db_path, keys=keys)

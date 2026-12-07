@@ -13,6 +13,7 @@ class InstalledPatch:
     install_id: str
     revision: FrozenRevision
     opening_id: str | None
+    protected: bool = False
 
 
 def initialize_patches(db):
@@ -26,7 +27,7 @@ def load_patch(db, session):
     data = json.loads(row['body'])
     return InstalledPatch(
         decode_order(data['order']), data['order_id'], data['install_id'],
-        decode_revision(data['revision']), row['opening_id'],
+        decode_revision(data['revision']), row['opening_id'], bool(data.get('protected')),
     )
 
 
@@ -37,6 +38,13 @@ def write_installed_group(db, order, order_id, install_id, revision):
         (order.session, canonical(body)))
     if change.rowcount != 1:
         fail(409, 'locked_patch', session=order.session)
+
+
+def mark_protected(db, session):
+    row = db.execute('SELECT body FROM patches WHERE session = ?', (session,)).fetchone()
+    body = json.loads(row['body'])
+    body['protected'] = True
+    db.execute('UPDATE patches SET body = ? WHERE session = ?', (canonical(body), session))
 
 
 def describe_patch(patch):

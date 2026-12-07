@@ -2,6 +2,7 @@ import json
 from dataclasses import dataclass
 
 from archive.provenance import validate_finish_origin, validate_listening_origin
+from archive.recovery import receive_recovery
 from store import array, canonical, fail
 
 
@@ -9,6 +10,7 @@ from store import array, canonical, fail
 class ReceivedMaterials:
     finishes: dict[str, dict]
     records: dict[str, dict[int, dict]]
+    recoveries: dict[str, dict]
 
 
 def initialize_intake(db):
@@ -30,12 +32,19 @@ def load_received(db, session):
     records = {}
     for row in db.execute('SELECT desk, sequence, body FROM received_listening WHERE session = ?', (session,)):
         records.setdefault(row['desk'], {})[row['sequence']] = json.loads(row['body'])
-    return ReceivedMaterials(finishes, records)
+    recoveries = {
+        row['desk']: json.loads(row['body'])
+        for row in db.execute('SELECT desk, body FROM received_recoveries WHERE session = ?', (session,))
+    }
+    return ReceivedMaterials(finishes, records, recoveries)
 
 
-def receive_materials(db, context, keys, finishes, records):
+def receive_materials(db, context, keys, finishes, records, recovery=None):
     session = context.opening.session
     received = load_received(db, session)
+    if recovery is not None:
+        boundary = receive_recovery(db, context, keys, recovery)
+        received.recoveries[boundary.desk] = boundary.envelope
     for envelope in array(finishes):
         finish = validate_finish_origin(context, keys, envelope)
         previous = received.finishes.get(finish.desk)
@@ -45,7 +54,7 @@ def receive_materials(db, context, keys, finishes, records):
         db.execute('INSERT OR IGNORE INTO received_finishes VALUES (?, ?, ?)', (session, finish.desk, body))
         received.finishes[finish.desk] = envelope
     for envelope in array(records):
-        record = validate_listening_origin(context, keys, envelope)
+        record = validate_listening_origin(context, keys, envelope, received.recoveries)
         finish = received.finishes.get(record.desk)
         if finish is None:
             fail(409, 'finish_required', desk=record.desk)
